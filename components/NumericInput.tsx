@@ -1,20 +1,18 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-function fmt(n: number): string {
-  if (!n) return "";
-  const [int, dec] = n.toString().split(".");
-  const thousands = int.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return dec ? `${thousands},${dec}` : thousands;
-}
+import { formatearMonto, leerMonto, montoParaEditar } from "@/lib/numero-escrito";
 
-function parse(raw: string): number {
-  // Accept comma as decimal separator (typed when not focused) or dot (typed while focused)
-  // Remove thousand dots first, then normalize decimal separator to dot
-  const normalized = raw.replace(/\./g, "").replace(",", ".");
-  return Number(normalized) || 0;
-}
-
+/**
+ * El campo de monto, con el formato de aquí: 8.475,50.
+ *
+ * Fuera de foco muestra el monto formateado; al entrar lo cambia por la forma
+ * editable, sin separador de miles y con coma decimal. Esa segunda parte es la
+ * que estaba mal: ponía `String(valor)`, o sea "84.75" con punto, y al salir
+ * lo volvía a leer con una regla que trataba el punto como separador de miles.
+ * Entrar y salir sin tocar nada convertía 84,75 en 8.475 — cien veces el
+ * sueldo, en silencio (AC Consulting, 2026-12-01).
+ */
 export function NumericInput({
   value,
   onChange,
@@ -31,11 +29,12 @@ export function NumericInput({
   "aria-label"?: string;
 }) {
   const [focused, setFocused] = useState(false);
-  const [raw, setRaw] = useState(value ? String(value) : "");
-
-  useEffect(() => {
-    if (!focused) setRaw(value ? String(value) : "");
-  }, [value, focused]);
+  /*
+   * Lo que hay escrito mientras se edita. Solo se mira con el campo en foco
+   * —fuera de foco se muestra `formatearMonto(value)`—, así que no hace falta
+   * mantenerlo sincronizado con un efecto: lo pone `onFocus` al entrar.
+   */
+  const [raw, setRaw] = useState(() => montoParaEditar(value));
 
   return (
     <input
@@ -44,21 +43,20 @@ export function NumericInput({
       aria-label={ariaLabel}
       placeholder={placeholder}
       disabled={disabled}
-      value={focused ? raw : fmt(value)}
+      value={focused ? raw : formatearMonto(value)}
       className={className}
-      onFocus={() => { setFocused(true); setRaw(value ? String(value) : ""); }}
-      onBlur={() => { setFocused(false); onChange(parse(raw)); }}
+      onFocus={() => { setFocused(true); setRaw(montoParaEditar(value)); }}
+      onBlur={() => { setFocused(false); onChange(leerMonto(raw)); }}
       onChange={(e) => {
-        // Allow digits, one dot and one comma (decimal separators)
-        const val = e.target.value;
-        const cleaned = val.replace(/[^\d.,]/g, "");
-        // Only allow one decimal separator
-        const parts = cleaned.split(/[.,]/);
-        const normalized = parts.length > 2
-          ? parts[0] + "." + parts.slice(1).join("")
-          : cleaned;
-        setRaw(normalized);
-        onChange(parse(normalized));
+        /*
+         * Se deja escribir con dígitos, punto y coma, y nada más. No se
+         * reordenan los separadores mientras escribe —antes se hacía, y
+         * convertía "1.234.567" en "1.234567"—: de interpretarlos se encarga
+         * `leerMonto`, que mira cuál es el último.
+         */
+        const escrito = e.target.value.replace(/[^\d.,]/g, "");
+        setRaw(escrito);
+        onChange(leerMonto(escrito));
       }}
     />
   );
